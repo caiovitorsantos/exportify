@@ -27,6 +27,7 @@ module Exportify
       sync    = false
       browser = nil
       analyze = true
+      jobs    = 4
 
       parser = OptionParser.new do |opts|
         opts.banner = "Usage:\n  " \
@@ -40,9 +41,11 @@ module Exportify
           browser = b
         end
         opts.on('--no-analyze', 'Não detectar BPM/key após o download') { analyze = false }
+        opts.on('--jobs=N', Integer, 'Faixas processadas em paralelo (padrão: 4)') { |n| jobs = n }
       end
 
       parser.parse!(argv)
+      abort '--jobs precisa ser >= 1' if jobs < 1
       target = argv[0]
 
       abort parser.banner unless target
@@ -81,45 +84,13 @@ module Exportify
         skip   = result[:skip]
         failed = result[:failed]
       else
-        ok = skip = failed = 0
-
-        tracks.each_with_index do |track, i|
-          artist   = Downloader.sanitize(track[:artist])
-          name     = Downloader.sanitize(track[:name])
-          filename = "#{artist} - #{name}.mp3"
-          filepath = File.join(output_dir, filename)
-
-          print "[#{i + 1}/#{tracks.size}] #{filename} "
-
-          if retag
-            if File.exist?(filepath)
-              Tagger.tag(filepath, track)
-              puts '(retagged)'
-              ok += 1
-            else
-              puts '(not found, skipping)'
-              skip += 1
-            end
-            next
-          end
-
-          if File.exist?(filepath)
-            puts '(already exists, skipping)'
-            skip += 1
-            next
-          end
-
-          puts '(downloading...)'
-          success = Downloader.download(track, output_dir, browser: browser)
-
-          if success && File.exist?(filepath)
-            Tagger.tag(filepath, track)
-            analyze_file(filepath) if analyze
-            ok += 1
-          else
-            failed += 1
-          end
+        results = parallel_map(tracks.each_with_index.to_a, jobs) do |(track, i)|
+          process_track(track, "[#{i + 1}/#{tracks.size}]", output_dir,
+                        retag: retag, browser: browser, analyze: analyze)
         end
+        ok     = results.count(:ok)
+        skip   = results.count(:skip)
+        failed = results.count(:failed)
       end
 
       removed = 0
@@ -144,6 +115,56 @@ module Exportify
         removed_msg = sync ? ", #{removed} removed" : ''
         puts "\nDone: #{ok} downloaded, #{skip} skipped, #{failed} failed#{removed_msg}."
       end
+    end
+
+    # Uma faixa: retag, pula se já existe, ou baixa + tag + análise.
+    # Retorna :ok, :skip ou :failed. Cada `puts` é uma linha inteira para
+    # a saída não embaralhar entre threads.
+    def process_track(track, label, output_dir, **opts)
+      filename = "#{Downloader.sanitize(track[:artist])} - #{Downloader.sanitize(track[:name])}.mp3"
+      filepath = File.join(output_dir, filename)
+      prefix   = "#{label} #{filename}"
+
+      if opts[:retag]
+        unless File.exist?(filepath)
+          puts "#{prefix} (not found, skipping)"
+          return :skip
+        end
+
+        Tagger.tag(filepath, track)
+        puts "#{prefix} (retagged)"
+        return :ok
+      end
+
+      if File.exist?(filepath)
+        puts "#{prefix} (already exists, skipping)"
+        return :skip
+      end
+
+      puts "#{prefix} (downloading...)"
+      return :failed unless Downloader.download(track, output_dir, browser: opts[:browser]) && File.exist?(filepath)
+
+      Tagger.tag(filepath, track)
+      analyze_file(filepath) if opts[:analyze]
+      :ok
+    end
+
+    # map com N threads, mantendo a ordem. Threads bastam: o trabalho pesado
+    # roda em processos externos (yt-dlp, ffmpeg, aubio), fora do GVL.
+    # ponytail: sem backoff para 429 do YouTube; reduza --jobs se aparecer.
+    def parallel_map(items, jobs)
+      queue = Queue.new
+      items.each_with_index { |item, idx| queue << [item, idx] }
+      queue.close
+      results = Array.new(items.size)
+      Array.new(jobs.clamp(1, [items.size, 1].max)) do
+        Thread.new do
+          while (pair = queue.pop)
+            results[pair[1]] = yield(pair[0])
+          end
+        end
+      end.each(&:join)
+      results
     end
 
     def fetch_spotify_playlist(url)
