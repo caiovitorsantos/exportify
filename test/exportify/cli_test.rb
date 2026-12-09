@@ -5,6 +5,28 @@ require 'exportify/web_server'
 require 'json'
 
 class CLITest < Minitest::Test
+  def test_parallel_map_runs_concurrently_and_keeps_order
+    mutex = Mutex.new
+    running = peak = 0
+
+    result = Exportify::CLI.parallel_map([1, 2, 3, 4], 2) do |n|
+      mutex.synchronize do
+        running += 1
+        peak = [peak, running].max
+      end
+      sleep 0.05
+      mutex.synchronize { running -= 1 }
+      n * 10
+    end
+
+    assert_equal [10, 20, 30, 40], result
+    assert_equal 2, peak
+  end
+
+  def test_parallel_map_with_no_items
+    assert_empty Exportify::CLI.parallel_map([], 4) { |n| n }
+  end
+
   def test_exits_without_playlist_url
     assert_output(nil, /Usage/) do
       assert_raises(SystemExit) { Exportify::CLI.run([]) }
