@@ -101,7 +101,13 @@ class DownloaderTest < Minitest::Test
       Exportify::Downloader.download(track, '/tmp')
     end
 
-    assert(received_args.any? { |a| a.to_s.start_with?('ytsearch1:') })
+    assert_includes received_args, 'ytsearch1:Womanizer Britney Spears original extended mix'
+  end
+
+  def test_search_query_keeps_named_version_and_asks_extended
+    track = { raw_name: 'Womanizer - Remix', all_artists: 'Britney Spears' }
+
+    assert_equal 'Womanizer - Remix Britney Spears extended', Exportify::Downloader.search_query(track)
   end
 
   def test_download_with_browser_passes_cookies_from_browser

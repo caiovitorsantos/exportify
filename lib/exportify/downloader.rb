@@ -12,8 +12,7 @@ module Exportify
       source = if track[:video_id]
                  "https://www.youtube.com/watch?v=#{track[:video_id]}"
                else
-                 query = "#{track[:raw_name]} #{track[:all_artists]} official audio"
-                 "ytsearch1:#{query}"
+                 "ytsearch1:#{search_query(track)}"
                end
 
       cmd = [
@@ -25,6 +24,14 @@ module Exportify
       cmd += ['--cookies-from-browser', browser] if browser
 
       system(*cmd)
+    end
+
+    # Prefere a versão original estendida; se o nome já fixa uma versão
+    # (remix, edit, extended...), só pede a estendida dela.
+    def search_query(track)
+      name = track[:raw_name]
+      suffix = name.match?(/\b(mix|remix|edit|extended|version|bootleg)\b/i) ? 'extended' : 'original extended mix'
+      "#{name} #{track[:all_artists]} #{suffix}"
     end
 
     def sanitize(str)
