@@ -1,53 +1,45 @@
 <a class="breadcrumb" href="/playlists/<%= ERB::Util.url_encode(playlist_name) %>">
-  &larr; <%= ERB::Util.html_escape(playlist_name) %>
+  ← <%= ERB::Util.html_escape(playlist_name) %>
 </a>
-
-<% cover = Exportify::Cover.for("#{track[:artist]} - #{track[:title]}") %>
-<div class="cover cover--lg"
-     style="background: linear-gradient(135deg, <%= cover[:from] %>, <%= cover[:to] %>)">
-  <%= ERB::Util.html_escape(cover[:initial]) %>
-</div>
 
 <h1 class="track-detail__title"><%= ERB::Util.html_escape(track[:title]) %></h1>
 <p class="track-detail__artist"><%= ERB::Util.html_escape(track[:artist]) %></p>
 
+
+<dl class="track-facts">
+  <div><dt>BPM</dt><dd><%= track[:bpm] ? ERB::Util.html_escape(track[:bpm].to_f.round) : '—' %></dd></div>
+  <div><dt>Key</dt><dd>
+    <% if track[:camelot] %>
+      <span class="key-chip" style="--h: <%= (track[:camelot].to_i - 1) * 30 %>"><%= track[:camelot] %></span>
+      <%= ERB::Util.html_escape(track[:key]) %>
+    <% else %>—<% end %>
+  </dd></div>
+  <div><dt>Duração</dt><dd><%= duration %></dd></div>
+</dl>
+<p class="track-detail__actions">
+  <a class="btn btn--primary" href="/playlists/<%= ERB::Util.url_encode(playlist_name) %>/faixas/<%= ERB::Util.url_encode(filename) %>/editar">Criar versão estendida</a>
+</p>
 <audio class="track-detail__player" controls
        src="/library/<%= ERB::Util.url_encode(playlist_name) %>/<%= ERB::Util.url_encode(filename) %>"></audio>
 
-<ul class="track-meta">
-  <li class="track-meta__row">
-    <span class="track-meta__label">Álbum</span>
-    <span class="track-meta__value"><%= ERB::Util.html_escape(track[:album] || '—') %></span>
-  </li>
-  <li class="track-meta__row">
-    <span class="track-meta__label">Ano</span>
-    <span class="track-meta__value"><%= ERB::Util.html_escape(track[:year] || '—') %></span>
-  </li>
-  <li class="track-meta__row">
-    <span class="track-meta__label">Faixa nº</span>
-    <span class="track-meta__value"><%= ERB::Util.html_escape(track[:track_number] || '—') %></span>
-  </li>
-  <li class="track-meta__row">
-    <span class="track-meta__label">Gênero</span>
-    <span class="track-meta__value"><%= ERB::Util.html_escape(track[:genre] || '—') %></span>
-  </li>
-  <li class="track-meta__row">
-    <span class="track-meta__label">BPM</span>
-    <span class="track-meta__value"><%= ERB::Util.html_escape(track[:bpm] || '—') %></span>
-  </li>
-  <li class="track-meta__row">
-    <span class="track-meta__label">Key</span>
-    <span class="track-meta__value">
-      <%= ERB::Util.html_escape([track[:key], track[:camelot] && "(#{track[:camelot]})"].compact.join(' ')) %>
-      <%= '—' if track[:key].nil? %>
-    </span>
-  </li>
-  <li class="track-meta__row">
-    <span class="track-meta__label">Duração</span>
-    <span class="track-meta__value"><%= duration %></span>
-  </li>
-  <li class="track-meta__row">
-    <span class="track-meta__label">Tamanho</span>
-    <span class="track-meta__value"><%= file_size %></span>
-  </li>
-</ul>
+<% compatible = track[:camelot] ? Exportify::Analyzer.compatible(track[:camelot]) : [] %>
+<% if compatible.any? %>
+  <section class="track-compat">
+    <h2 class="track-compat__title">Combina com (roda Camelot)</h2>
+    <div class="track-compat__list">
+      <% compatible.each do |code| %>
+        <span class="key-chip" style="--h: <%= (code.to_i - 1) * 30 %>"><%= code %></span>
+      <% end %>
+    </div>
+  </section>
+<% end %>
+
+<dl class="track-meta">
+  <% { 'Álbum' => track[:album], 'Ano' => track[:year], 'Faixa nº' => track[:track_number],
+       'Gênero' => track[:genre], 'Tamanho' => file_size }.each do |label, value| %>
+    <div class="track-meta__row">
+      <dt><%= label %></dt>
+      <dd><%= ERB::Util.html_escape(value || '—') %></dd>
+    </div>
+  <% end %>
+</dl>

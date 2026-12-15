@@ -49,14 +49,14 @@ class WebServerTest < Minitest::Test
     end
   end
 
-  def test_get_root_renders_generated_cover_and_search_text
+  def test_get_root_renders_playlist_list_and_search_text
     FileUtils.mkdir_p(File.join(@dir, 'Rock'))
     FileUtils.touch(File.join(@dir, 'Rock', 'Queen - Bohemian Rhapsody.mp3'))
 
     with_server do |port|
       response = Net::HTTP.get_response(URI("http://127.0.0.1:#{port}/"))
 
-      assert_includes response.body, 'class="cover cover--card"'
+      assert_includes response.body, 'class="playlist-list"'
       assert_includes response.body, 'data-search-text="Rock"'
     end
   end
@@ -90,15 +90,15 @@ class WebServerTest < Minitest::Test
     end
   end
 
-  def test_get_playlist_renders_chart_list_with_numbered_index
+  def test_get_playlist_renders_sortable_track_table
     FileUtils.mkdir_p(File.join(@dir, 'Rock'))
     FileUtils.touch(File.join(@dir, 'Rock', 'Queen - Bohemian Rhapsody.mp3'))
 
     with_server do |port|
       response = Net::HTTP.get_response(URI("http://127.0.0.1:#{port}/playlists/Rock"))
 
-      assert_includes response.body, 'class="chart-list"'
-      assert_includes response.body, 'chart-list__index'
+      assert_includes response.body, 'class="tracks"'
+      assert_includes response.body, 'data-sort="bpm"'
     end
   end
 
@@ -144,7 +144,7 @@ class WebServerTest < Minitest::Test
     end
   end
 
-  def test_get_track_renders_large_cover
+  def test_get_track_renders_facts_without_cover
     FileUtils.mkdir_p(File.join(@dir, 'Rock'))
     FileUtils.touch(File.join(@dir, 'Rock', 'Queen - Bohemian Rhapsody.mp3'))
 
@@ -152,7 +152,8 @@ class WebServerTest < Minitest::Test
       url = URI("http://127.0.0.1:#{port}/playlists/Rock/faixas/Queen%20-%20Bohemian%20Rhapsody.mp3")
       response = Net::HTTP.get_response(url)
 
-      assert_includes response.body, 'cover--lg'
+      assert_includes response.body, 'track-facts'
+      refute_includes response.body, 'cover'
     end
   end
 
@@ -414,6 +415,189 @@ class WebServerTest < Minitest::Test
       assert_includes response.body, 'data-job-trigger="retag"'
       assert_includes response.body, 'data-job-trigger="sync"'
       assert_includes response.body, 'data-playlist="Rock"'
+    end
+  end
+
+  TRACK = 'Queen - X.mp3'
+  TRACK_URL = '/playlists/Rock/faixas/Queen%20-%20X.mp3'
+
+  def with_track(name = TRACK)
+    FileUtils.mkdir_p(File.join(@dir, 'Rock'))
+    FileUtils.touch(File.join(@dir, 'Rock', name))
+    with_server { |port| yield port } # rubocop:disable Style/ExplicitBlockArgument
+  end
+
+  def post_json(port, path, payload)
+    Net::HTTP.post(URI("http://127.0.0.1:#{port}#{path}"), payload.is_a?(String) ? payload : JSON.generate(payload),
+                   'Content-Type' => 'application/json')
+  end
+
+  def edit_payload(crossfade: 2)
+    { segments: [{ start: 0, end: 10 }, { start: 4, end: 10 }, { start: 10, end: 30 }], crossfade: crossfade }
+  end
+
+  def test_beats_endpoint_returns_beats
+    with_track do |port|
+      Exportify::Analyzer.stub(:beats, [0.5, 1.0]) do
+        response = Net::HTTP.get_response(URI("http://127.0.0.1:#{port}#{TRACK_URL}/beats"))
+
+        assert_equal '200', response.code
+        assert_equal({ 'beats' => [0.5, 1.0] }, JSON.parse(response.body))
+      end
+    end
+  end
+
+  def test_beats_endpoint_returns_empty_list_when_no_beats
+    with_track do |port|
+      Exportify::Analyzer.stub(:beats, []) do
+        response = Net::HTTP.get_response(URI("http://127.0.0.1:#{port}#{TRACK_URL}/beats"))
+
+        assert_equal({ 'beats' => [] }, JSON.parse(response.body))
+      end
+    end
+  end
+
+  def test_beats_endpoint_unknown_track_is_not_found
+    with_track do |port|
+      response = Net::HTTP.get_response(URI("http://127.0.0.1:#{port}/playlists/Rock/faixas/Nope.mp3/beats"))
+
+      assert_equal '404', response.code
+    end
+  end
+
+  def test_editar_page_renders_for_track_with_special_characters
+    with_track("O Brother 'x' & y - Z.mp3") do |port|
+      url = URI("http://127.0.0.1:#{port}/playlists/Rock/faixas/O%20Brother%20%27x%27%20%26%20y%20-%20Z.mp3/editar")
+      response = Net::HTTP.get_response(url)
+
+      assert_equal '200', response.code
+      assert_includes response.body, 'id="editor"'
+      assert_includes response.body, '&#39;x&#39; &amp; y'
+    end
+  end
+
+  def test_editar_unknown_track_is_not_found
+    with_track do |port|
+      response = Net::HTTP.get_response(URI("http://127.0.0.1:#{port}/playlists/Rock/faixas/Nope.mp3/editar"))
+
+      assert_equal '404', response.code
+    end
+  end
+
+  def test_editar_path_traversal_is_not_found
+    with_track do |port|
+      response = Net::HTTP.get_response(
+        URI("http://127.0.0.1:#{port}/playlists/Rock/faixas/..%2F..%2Fetc%2Fpasswd/editar")
+      )
+
+      assert_equal '404', response.code
+    end
+  end
+
+  def test_post_editar_starts_job
+    cmd = nil
+    with_track do |port|
+      Exportify::Library.stub(:read_tags, { duration_seconds: 30.0 }) do
+        Exportify::Jobs.stub(:start, lambda { |c|
+          cmd = c
+          'job9'
+        }) do
+          response = post_json(port, "#{TRACK_URL}/editar", edit_payload)
+
+          assert_equal '202', response.code
+          assert_equal({ 'job_id' => 'job9' }, JSON.parse(response.body))
+        end
+      end
+    end
+
+    assert_equal ['edit', File.join(@dir, 'Rock', TRACK), '--crossfade=2.0'], [cmd[2], cmd[3], cmd[5]]
+    assert_equal 3, JSON.parse(cmd[4].delete_prefix('--segments=')).size
+  end
+
+  def test_post_editar_invalid_segments_is_unprocessable_without_job
+    with_track do |port|
+      Exportify::Library.stub(:read_tags, { duration_seconds: 30.0 }) do
+        Exportify::Jobs.stub(:start, ->(_c) { flunk 'job não deveria iniciar' }) do
+          response = post_json(port, "#{TRACK_URL}/editar", edit_payload(crossfade: 20))
+
+          assert_equal '422', response.code
+          assert JSON.parse(response.body)['error']
+        end
+      end
+    end
+  end
+
+  def test_post_editar_bad_json_is_unprocessable
+    with_track do |port|
+      assert_equal '422', post_json(port, "#{TRACK_URL}/editar", 'não é json').code
+    end
+  end
+
+  def test_post_editar_existing_destination_is_conflict
+    with_track do |port|
+      FileUtils.touch(File.join(@dir, 'Rock', 'Queen - X (Extended).mp3'))
+      Exportify::Library.stub(:read_tags, { duration_seconds: 30.0 }) do
+        response = post_json(port, "#{TRACK_URL}/editar", edit_payload)
+
+        assert_equal '409', response.code
+      end
+    end
+  end
+
+  def test_post_editar_unknown_track_is_not_found
+    with_track do |port|
+      assert_equal '404', post_json(port, '/playlists/Rock/faixas/Nope.mp3/editar', edit_payload).code
+    end
+  end
+
+  def test_track_with_plus_and_percent_in_name_is_found
+    ['C+C Music Factory - Sweat.mp3', '100% Pure Love.mp3'].each do |name|
+      FileUtils.mkdir_p(File.join(@dir, 'Rock'))
+      FileUtils.touch(File.join(@dir, 'Rock', name))
+    end
+
+    with_server do |port|
+      %w[C%2BC%20Music%20Factory%20-%20Sweat.mp3 100%25%20Pure%20Love.mp3].each do |encoded|
+        ['', '/editar', '/beats'].each do |suffix|
+          response = Net::HTTP.get_response(URI("http://127.0.0.1:#{port}/playlists/Rock/faixas/#{encoded}#{suffix}"))
+
+          assert_equal '200', response.code, "#{encoded}#{suffix}"
+        end
+      end
+    end
+  end
+
+  def test_playlist_with_plus_in_name_is_found
+    FileUtils.mkdir_p(File.join(@dir, 'A+B'))
+    FileUtils.touch(File.join(@dir, 'A+B', 'X - Y.mp3'))
+
+    with_server do |port|
+      assert_equal '200', Net::HTTP.get_response(URI("http://127.0.0.1:#{port}/playlists/A%2BB")).code
+    end
+  end
+
+  def test_post_editar_clamps_end_slightly_past_duration
+    with_track do |port|
+      Exportify::Library.stub(:read_tags, { duration_seconds: 30.0 }) do
+        Exportify::Jobs.stub(:start, ->(_c) { 'job1' }) do
+          payload = { segments: [{ start: 0, end: 30.1 }], crossfade: 1 }
+
+          assert_equal '202', post_json(port, "#{TRACK_URL}/editar", payload).code
+        end
+      end
+    end
+  end
+
+  def test_post_editar_rejects_non_json_content_type
+    with_track do |port|
+      Exportify::Library.stub(:read_tags, { duration_seconds: 30.0 }) do
+        Exportify::Jobs.stub(:start, ->(_c) { flunk 'job não deveria iniciar' }) do
+          response = Net::HTTP.post(URI("http://127.0.0.1:#{port}#{TRACK_URL}/editar"), JSON.generate(edit_payload),
+                                    'Content-Type' => 'text/plain')
+
+          assert_equal '415', response.code
+        end
+      end
     end
   end
 end

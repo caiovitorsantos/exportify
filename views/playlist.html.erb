@@ -1,4 +1,4 @@
-<a class="breadcrumb" href="/">&larr; Playlists</a>
+<a class="breadcrumb" href="/">← Playlists</a>
 <div class="page-header">
   <h1><%= ERB::Util.html_escape(playlist_name) %></h1>
   <div class="page-header__actions">
@@ -11,43 +11,49 @@
   </div>
 </div>
 
-<div class="playlist-layout">
-  <ol class="chart-list" id="search-container">
-    <% tracks.each_with_index do |track, index| %>
-      <% cover = Exportify::Cover.for("#{track[:artist]} - #{track[:title]}") %>
-      <li class="chart-list__item">
-        <a class="chart-list__link"
-           href="/playlists/<%= ERB::Util.url_encode(playlist_name) %>/faixas/<%= ERB::Util.url_encode(track[:filename]) %>"
-           data-search-text="<%= ERB::Util.html_escape("#{track[:title]} #{track[:artist]} #{track[:genre]}") %>">
-          <span class="chart-list__index"><%= index + 1 %></span>
-          <div class="cover cover--sm"
-               style="background: linear-gradient(135deg, <%= cover[:from] %>, <%= cover[:to] %>)">
-            <%= ERB::Util.html_escape(cover[:initial]) %>
-          </div>
-          <span class="chart-list__info">
-            <span class="chart-list__title"><%= ERB::Util.html_escape(track[:title]) %></span>
-            <span class="chart-list__artist"><%= ERB::Util.html_escape(track[:artist]) %></span>
-            <% if track[:bpm] || track[:camelot] %>
-              <span class="chart-list__badge">
-                <%= ERB::Util.html_escape([track[:bpm], track[:camelot]].compact.join(' · ')) %>
-              </span>
-            <% end %>
-          </span>
-        </a>
-      </li>
+<% if genres.any? %>
+  <div class="genre-pills" aria-label="Filtrar por gênero">
+    <% genres.each do |genre| %>
+      <button type="button" class="genre-pill" data-genre="<%= ERB::Util.html_escape(genre) %>">
+        <%= ERB::Util.html_escape(genre) %>
+      </button>
     <% end %>
-  </ol>
+  </div>
+<% end %>
 
-  <% if genres.any? %>
-    <aside class="aside">
-      <span class="aside__title">Gêneros</span>
-      <div class="genre-pills">
-        <% genres.each do |genre| %>
-          <button type="button" class="genre-pill" data-genre="<%= ERB::Util.html_escape(genre) %>">
-            <%= ERB::Util.html_escape(genre) %>
-          </button>
-        <% end %>
-      </div>
-    </aside>
-  <% end %>
-</div>
+<table class="tracks" id="search-container">
+  <thead>
+    <tr>
+      <th scope="col">#</th>
+      <th scope="col" aria-sort="none"><button type="button" class="tracks__sort" data-sort="title">Faixa</button></th>
+      <th scope="col" aria-sort="none"><button type="button" class="tracks__sort" data-sort="bpm">BPM</button></th>
+      <th scope="col" aria-sort="none"><button type="button" class="tracks__sort" data-sort="key">Key</button></th>
+      <th scope="col">Gênero</th>
+    </tr>
+  </thead>
+  <tbody>
+    <% tracks.each_with_index do |track, index| %>
+      <% camelot = track[:camelot] %>
+      <tr data-search-text="<%= ERB::Util.html_escape("#{track[:title]} #{track[:artist]} #{track[:genre]}") %>"
+          data-index="<%= index %>"
+          data-title="<%= ERB::Util.html_escape(track[:title].to_s.downcase) %>"
+          data-bpm="<%= ERB::Util.html_escape(track[:bpm]) %>"
+          data-key="<%= camelot ? (camelot.to_i * 2) + (camelot.end_with?('B') ? 1 : 0) : '' %>">
+        <td class="tracks__num"><%= index + 1 %></td>
+        <td class="tracks__title">
+          <a href="/playlists/<%= ERB::Util.url_encode(playlist_name) %>/faixas/<%= ERB::Util.url_encode(track[:filename]) %>">
+            <%= ERB::Util.html_escape(track[:title]) %>
+          </a>
+          <span class="tracks__artist"><%= ERB::Util.html_escape(track[:artist]) %></span>
+        </td>
+        <td class="tracks__bpm"><%= track[:bpm] ? ERB::Util.html_escape(track[:bpm].to_f.round) : '—' %></td>
+        <td class="tracks__key">
+          <% if camelot %>
+            <span class="key-chip" style="--h: <%= (camelot.to_i - 1) * 30 %>" title="<%= ERB::Util.html_escape(track[:key]) %>"><%= camelot %></span>
+          <% else %>—<% end %>
+        </td>
+        <td class="tracks__genre"><%= ERB::Util.html_escape(track[:genre] || '') %></td>
+      </tr>
+    <% end %>
+  </tbody>
+</table>

@@ -78,6 +78,40 @@
     });
   }
 
+  // Ordena as linhas da tabela de faixas; clicar de novo inverte. Valores vazios ficam no fim.
+  function initTrackSort() {
+    var table = document.querySelector('table.tracks');
+    if (!table) return;
+    var tbody = table.tBodies[0];
+    table.querySelectorAll('[data-sort]').forEach(function (button) {
+      button.addEventListener('click', function () {
+        var key = button.dataset.sort;
+        var th = button.closest('th');
+        var dir = th.getAttribute('aria-sort') === 'ascending' ? -1 : 1;
+        table.querySelectorAll('th[aria-sort]').forEach(function (other) {
+          other.setAttribute('aria-sort', 'none');
+        });
+        th.setAttribute('aria-sort', dir === 1 ? 'ascending' : 'descending');
+        var rows = Array.prototype.slice.call(tbody.rows);
+        function value(row) {
+          var v = row.dataset[key];
+          if (v === '') return null;
+          return key === 'title' ? v : parseFloat(v);
+        }
+        rows.sort(function (a, b) {
+          var x = value(a);
+          var y = value(b);
+          if (x === null && y === null) return a.dataset.index - b.dataset.index;
+          if (x === null) return 1;
+          if (y === null) return -1;
+          if (x === y) return a.dataset.index - b.dataset.index;
+          return (x < y ? -1 : 1) * dir;
+        });
+        rows.forEach(function (row) { tbody.appendChild(row); });
+      });
+    });
+  }
+
   function initJobModal() {
     var modal = document.getElementById('job-modal');
     if (!modal) return;
@@ -199,6 +233,7 @@
     initFullscreenToggle();
     initSearch();
     initGenrePills();
+    initTrackSort();
     initJobModal();
   });
 })();

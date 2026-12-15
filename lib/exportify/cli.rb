@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'fileutils'
+require 'json'
 require 'optparse'
 require_relative 'auth'
 require_relative 'config'
@@ -11,6 +12,7 @@ require_relative 'tagger'
 require_relative 'playlist_meta'
 require_relative 'analyzer'
 require_relative 'library'
+require_relative 'extender'
 
 module Exportify
   module CLI
@@ -22,6 +24,7 @@ module Exportify
       return run_init(argv[1]) if argv[0] == 'init'
       return run_web(argv[1..]) if argv[0] == 'web'
       return run_analyze(argv[1..]) if argv[0] == 'analyze'
+      return run_edit(argv[1..]) if argv[0] == 'edit'
 
       retag   = false
       sync    = false
@@ -33,6 +36,7 @@ module Exportify
         opts.banner = "Usage:\n  " \
                       "exportify init\n  " \
                       "exportify web [--port PORTA]\n  " \
+                      "exportify edit <arquivo.mp3> --segments=JSON --crossfade=SEGUNDOS\n  " \
                       "exportify <playlist_or_video_url> [--retag] [--sync] [--browser=NOME]\n  " \
                       'exportify "<nome_da_playlist>" [--retag] [--sync]   (usa a URL salva no download)'
         opts.on('--retag', 'Regravar tags ID3 nos arquivos existentes') { retag = true }
@@ -102,6 +106,7 @@ module Exportify
 
         Dir.glob(File.join(output_dir, '*.mp3')).each do |file|
           next if expected.include?(File.basename(file))
+          next if File.basename(file, '.mp3').end_with?(Extender::SUFFIX)
 
           puts "Removing #{File.basename(file)}"
           File.delete(file)
@@ -245,7 +250,9 @@ module Exportify
       end
 
       Dir.glob('*.mp3', base: output_dir).each do |name|
-        File.delete(File.join(output_dir, name)) unless expected_files.include?(name)
+        next if expected_files.include?(name) || File.basename(name, '.mp3').end_with?(Extender::SUFFIX)
+
+        File.delete(File.join(output_dir, name))
       end
 
       { ok: ok, skip: 0, failed: tracks.size - ok }
@@ -342,6 +349,32 @@ module Exportify
     def analyze_file(filepath)
       result = Analyzer.analyze(filepath)
       Tagger.tag_analysis(filepath, **result) if result
+    end
+
+    # Monta uma versão estendida; usado pela UI web (como job) e utilizável direto.
+    # Imprime `Extended: <arquivo>` em caso de sucesso.
+    def run_edit(argv)
+      segments  = nil
+      crossfade = nil
+      usage = 'exportify edit <arquivo.mp3> --segments=\'[{"start":0,"end":10}]\' --crossfade=2'
+
+      parser = OptionParser.new do |opts|
+        opts.banner = "Usage:\n  #{usage}"
+        opts.on('--segments=JSON', 'Lista de segmentos [{start, end}] em segundos') { |v| segments = parse_segments(v) }
+        opts.on('--crossfade=SEGUNDOS', Float, 'Duração do crossfade entre segmentos') { |v| crossfade = v }
+      end
+      parser.parse!(argv)
+      abort parser.banner unless argv[0] && segments && crossfade
+
+      puts "Extended: #{File.basename(Extender.render(argv[0], segments, crossfade))}"
+    rescue Extender::Error => e
+      abort e.message
+    end
+
+    def parse_segments(json)
+      JSON.parse(json, symbolize_names: true).map { |seg| { start: Float(seg[:start]), end: Float(seg[:end]) } }
+    rescue JSON::ParserError, TypeError, ArgumentError, NoMethodError
+      abort '--segments inválido: esperado JSON como [{"start":0,"end":10}]'
     end
 
     def run_analyze(argv)

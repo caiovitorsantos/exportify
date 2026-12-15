@@ -16,14 +16,20 @@ module Exportify
       { bpm: bpm, key: key }
     end
 
-    # BPM via `aubio tempo`, que imprime o timestamp (em segundos) de cada
-    # batida detectada. Calculamos o BPM pelo intervalo mediano entre batidas.
-    # Errno::ENOENT = binário não instalado → degrada para nil (sem quebrar).
-    def detect_bpm(filepath)
+    # Timestamps (em segundos) de cada batida, via `aubio tempo`.
+    # Errno::ENOENT = binário não instalado → degrada para [] (sem quebrar).
+    def beats(filepath)
       stdout, _stderr, status = Open3.capture3('aubio', 'tempo', filepath.to_s)
-      return nil unless status.success?
+      return [] unless status.success?
 
-      beats = stdout.scan(/\d+\.\d+/).map(&:to_f)
+      stdout.scan(/\d+\.\d+/).map(&:to_f)
+    rescue Errno::ENOENT
+      []
+    end
+
+    # BPM pelo intervalo mediano entre as batidas de `beats`.
+    def detect_bpm(filepath)
+      beats = beats(filepath)
       return nil if beats.size < 2
 
       intervals = beats.each_cons(2).map { |a, b| b - a }.select(&:positive?)
@@ -31,8 +37,6 @@ module Exportify
 
       median = intervals.sort[intervals.size / 2]
       (60.0 / median).round(2)
-    rescue Errno::ENOENT
-      nil
     end
 
     # Normaliza um BPM lido de tag (ex.: "122.000000") para 2 casas decimais.
@@ -57,6 +61,16 @@ module Exportify
     # Converte a key musical no código Camelot usado para mixagem harmônica.
     def camelot(key)
       CAMELOT[key.to_s]
+    end
+
+    # Chaves que misturam bem com a dada: a mesma, vizinhas (±1) e a relativa (A↔B).
+    def compatible(code)
+      number = code.to_i
+      letter = code[-1]
+      return [] unless (1..12).cover?(number) && %w[A B].include?(letter)
+
+      [code, "#{((number - 2) % 12) + 1}#{letter}", "#{(number % 12) + 1}#{letter}",
+       "#{number}#{letter == 'A' ? 'B' : 'A'}"]
     end
 
     # Roda de Camelot: lado B = maiores, lado A = menores. Inclui as duas
