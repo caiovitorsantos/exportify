@@ -149,6 +149,79 @@ class CLITest < Minitest::Test
     end
   end
 
+  def test_sync_keeps_extended_files
+    require 'tmpdir'
+
+    Dir.mktmpdir do |dir|
+      playlist_dir = File.join(dir, 'P')
+      FileUtils.mkdir_p(playlist_dir)
+      Exportify::PlaylistMeta.write(playlist_dir, url: 'https://www.youtube.com/playlist?list=PL1',
+                                                  source: :youtube, name: 'P')
+      ['A - B.mp3', 'A - B (Extended).mp3', 'Velha - Faixa.mp3'].each do |name|
+        FileUtils.touch(File.join(playlist_dir, name))
+      end
+      data = { name: 'P', tracks: [{ artist: 'A', name: 'B', raw_name: 'B', all_artists: 'A' }] }
+
+      Exportify::Config.stub(:output_dir, dir) do
+        Exportify::YouTube.stub(:fetch_playlist, ->(*, **) { data }) do
+          capture_io { Exportify::CLI.run(['P', '--sync', '--no-analyze']) }
+        end
+      end
+
+      assert_path_exists File.join(playlist_dir, 'A - B.mp3')
+      assert_path_exists File.join(playlist_dir, 'A - B (Extended).mp3')
+      refute_path_exists File.join(playlist_dir, 'Velha - Faixa.mp3')
+    end
+  end
+
+  def test_edit_prints_extended_name
+    received = nil
+    render = lambda do |src, segments, crossfade|
+      received = [src, segments, crossfade]
+      '/x/A - B (Extended).mp3'
+    end
+
+    Exportify::Extender.stub(:render, render) do
+      out, = capture_io do
+        Exportify::CLI.run(['edit', '/x/A - B.mp3', '--segments=[{"start":0,"end":10},{"start":4,"end":10.5}]',
+                            '--crossfade=2'])
+      end
+
+      assert_includes out, "Extended: A - B (Extended).mp3\n"
+    end
+    assert_equal ['/x/A - B.mp3', [{ start: 0.0, end: 10.0 }, { start: 4.0, end: 10.5 }], 2.0], received
+  end
+
+  def test_edit_aborts_with_extender_error_message
+    render = ->(*) { raise Exportify::Extender::Error, 'Já existe.' }
+
+    Exportify::Extender.stub(:render, render) do
+      _out, err = capture_io do
+        error = assert_raises(SystemExit) do
+          Exportify::CLI.run(['edit', '/x/A.mp3', '--segments=[{"start":0,"end":5}]', '--crossfade=1'])
+        end
+
+        refute_predicate error, :success?
+      end
+
+      assert_includes err, 'Já existe.'
+    end
+  end
+
+  def test_edit_aborts_on_invalid_segments_json
+    _out, err = capture_io do
+      assert_raises(SystemExit) { Exportify::CLI.run(['edit', '/x/A.mp3', '--segments=nao-json', '--crossfade=1']) }
+    end
+
+    assert_includes err, 'segments'
+  end
+
+  def test_edit_requires_file_segments_and_crossfade
+    capture_io do
+      assert_raises(SystemExit) { Exportify::CLI.run(['edit']) }
+    end
+  end
+
   def test_sync_flag_parsed_by_optionparser
     require 'optparse'
     sync = false
@@ -455,6 +528,26 @@ class CLITest < Minitest::Test
       assert_path_exists File.join(dir, 'Lady Gaga - Aftersoft.mp3')
       assert_path_exists File.join(dir, 'Lady Gaga - Cloud Nine Room.mp3')
       refute_path_exists File.join(dir, 'Full Video Title.mp3')
+    end
+  end
+
+  def test_download_chaptered_video_keeps_extended_files
+    require 'tmpdir'
+
+    Dir.mktmpdir do |dir|
+      tracks = [{ artist: 'Lady Gaga', name: 'Aftersoft', video_id: 'vid1' }]
+      FileUtils.touch(File.join(dir, 'Lady Gaga - Aftersoft (Extended).mp3'))
+
+      Exportify::CLI.stub(:system, lambda { |*_args|
+        FileUtils.touch(File.join(dir, '1 - Aftersoft.mp3'))
+        true
+      }) do
+        Exportify::Tagger.stub(:tag, true) do
+          Exportify::CLI.download_chaptered_video({ name: 'Full Video Title', tracks: tracks }, dir)
+        end
+      end
+
+      assert_path_exists File.join(dir, 'Lady Gaga - Aftersoft (Extended).mp3')
     end
   end
 

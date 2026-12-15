@@ -1,6 +1,6 @@
 <div class="page-header">
   <h1>Playlists</h1>
-  <button type="button" class="btn btn--primary" data-job-trigger="create">+ Nova playlist</button>
+  <button type="button" class="btn btn--primary" data-job-trigger="create">Nova playlist</button>
 </div>
 
 <% if playlists.empty? %>
@@ -9,19 +9,14 @@
     <p>Use <code>bin/exportify &lt;url_da_playlist&gt;</code> ou o botão acima para baixar uma.</p>
   </div>
 <% else %>
-  <div class="playlist-grid" id="search-container">
+  <ul class="playlist-list" id="search-container">
     <% playlists.each do |playlist| %>
-      <% cover = Exportify::Cover.for(playlist[:name]) %>
-      <a class="playlist-card"
-         href="/playlists/<%= ERB::Util.url_encode(playlist[:name]) %>"
-         data-search-text="<%= ERB::Util.html_escape(playlist[:name]) %>">
-        <div class="cover cover--card"
-             style="background: linear-gradient(135deg, <%= cover[:from] %>, <%= cover[:to] %>)">
-          <%= ERB::Util.html_escape(cover[:initial]) %>
-        </div>
-        <div class="playlist-card__name"><%= ERB::Util.html_escape(playlist[:name]) %></div>
-        <div class="playlist-card__count"><%= playlist[:track_count] %> faixas</div>
-      </a>
+      <li class="playlist-list__item" data-search-text="<%= ERB::Util.html_escape(playlist[:name]) %>">
+        <a class="playlist-list__link" href="/playlists/<%= ERB::Util.url_encode(playlist[:name]) %>">
+          <span><%= ERB::Util.html_escape(playlist[:name]) %></span>
+          <span class="playlist-list__count"><%= playlist[:track_count] %> faixas</span>
+        </a>
+      </li>
     <% end %>
-  </div>
+  </ul>
 <% end %>

@@ -48,6 +48,24 @@ class AnalyzerTest < Minitest::Test
     end
   end
 
+  def test_beats_parses_timestamps
+    Open3.stub(:capture3, ["0.50\n1.00\n1.52\n", '', ok_status]) do
+      assert_equal [0.5, 1.0, 1.52], Exportify::Analyzer.beats('/tmp/x.mp3')
+    end
+  end
+
+  def test_beats_empty_when_aubio_missing
+    Open3.stub(:capture3, ->(*_args) { raise Errno::ENOENT }) do
+      assert_empty Exportify::Analyzer.beats('/tmp/x.mp3')
+    end
+  end
+
+  def test_beats_empty_on_failure
+    Open3.stub(:capture3, ['', 'boom', fail_status]) do
+      assert_empty Exportify::Analyzer.beats('/tmp/x.mp3')
+    end
+  end
+
   def test_detect_key_returns_nil_when_binary_missing
     Open3.stub(:capture3, ->(*_args) { raise Errno::ENOENT }) do
       assert_nil Exportify::Analyzer.detect_key('/tmp/x.mp3')
@@ -117,5 +135,19 @@ class AnalyzerTest < Minitest::Test
   def test_camelot_returns_nil_for_unknown_key
     assert_nil Exportify::Analyzer.camelot('H')
     assert_nil Exportify::Analyzer.camelot(nil)
+  end
+
+  def test_compatible_returns_same_neighbors_and_relative
+    assert_equal %w[8A 7A 9A 8B], Exportify::Analyzer.compatible('8A')
+  end
+
+  def test_compatible_wraps_around_the_wheel
+    assert_equal %w[1B 12B 2B 1A], Exportify::Analyzer.compatible('1B')
+    assert_equal %w[12A 11A 1A 12B], Exportify::Analyzer.compatible('12A')
+  end
+
+  def test_compatible_returns_empty_for_invalid_code
+    assert_equal [], Exportify::Analyzer.compatible('13A')
+    assert_equal [], Exportify::Analyzer.compatible('')
   end
 end

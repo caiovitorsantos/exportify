@@ -7,9 +7,9 @@ require 'json'
 require 'rbconfig'
 require_relative 'library'
 require_relative 'config'
-require_relative 'cover'
 require_relative 'jobs'
 require_relative 'cli'
+require_relative 'extender'
 
 module Exportify
   module WebServer # rubocop:disable Metrics/ModuleLength
@@ -46,14 +46,18 @@ module Exportify
         render_index(res)
       when %r{\A/jobs/([^/]+)\z}
         render_job_status(res, Regexp.last_match(1))
+      when %r{\A/playlists/([^/]+)/faixas/([^/]+)/beats\z}
+        render_beats(res, *Regexp.last_match.captures)
+      when %r{\A/playlists/([^/]+)/faixas/([^/]+)/editar\z}
+        render_editor(res, *Regexp.last_match.captures)
       when %r{\A/playlists/([^/]+)/faixas/([^/]+)\z}
         render_track(
           res,
-          URI.decode_www_form_component(Regexp.last_match(1)),
-          URI.decode_www_form_component(Regexp.last_match(2))
+          Regexp.last_match(1),
+          Regexp.last_match(2)
         )
       when %r{\A/playlists/([^/]+)\z}
-        render_playlist(res, URI.decode_www_form_component(Regexp.last_match(1)))
+        render_playlist(res, Regexp.last_match(1))
       else
         render_not_found(res)
       end
@@ -63,13 +67,77 @@ module Exportify
       case req.path
       when '/playlists'
         create_playlist(req, res)
+      when %r{\A/playlists/([^/]+)/faixas/([^/]+)/editar\z}
+        create_extended(req, res, *Regexp.last_match.captures)
       when %r{\A/playlists/([^/]+)/retag\z}
-        run_playlist_action(req, res, URI.decode_www_form_component(Regexp.last_match(1)), '--retag')
+        run_playlist_action(req, res, Regexp.last_match(1), '--retag')
       when %r{\A/playlists/([^/]+)/sync\z}
-        run_playlist_action(req, res, URI.decode_www_form_component(Regexp.last_match(1)), '--sync')
+        run_playlist_action(req, res, Regexp.last_match(1), '--sync')
       else
         render_not_found(res)
       end
+    end
+
+    def render_beats(res, playlist_name, filename)
+      filepath = track_path(playlist_name, filename)
+      return render_json(res, 404, error: 'Faixa não encontrada.') unless filepath
+
+      render_json(res, 200, beats: Analyzer.beats(filepath))
+    end
+
+    def render_editor(res, playlist_name, filename)
+      track = Library.track(playlist_name, filename)
+      return render_not_found(res, 'Faixa não encontrada.') unless track
+
+      res['Content-Type'] = 'text/html; charset=utf-8'
+      res.body = render_template('editar', playlist_name: playlist_name, filename: filename, track: track)
+    end
+
+    # Valida o pedido, recusa destino existente e inicia o render como job.
+    def create_extended(req, res, playlist_name, filename)
+      filepath = track_path(playlist_name, filename)
+      return render_json(res, 404, error: 'Faixa não encontrada.') unless filepath
+
+      # Exigir JSON força preflight CORS: um site qualquer não consegue disparar este POST às cegas.
+      unless req.content_type.to_s.start_with?('application/json')
+        return render_json(res, 415, error: 'Envie application/json.')
+      end
+
+      segments, crossfade = parse_edit_payload(req.body)
+      duration = Library.track(playlist_name, filename)[:duration_seconds].to_f
+      segments = Extender.clamp(segments, duration) if segments
+      error = Extender.validate(segments, crossfade, duration)
+      return render_json(res, 422, error: error || 'Pedido inválido.') if error || segments.nil?
+
+      dest = File.join(File.dirname(filepath), Extender.output_name(filename))
+      return render_json(res, 409, error: 'Já existe uma versão estendida desta faixa.') if File.exist?(dest)
+
+      cmd = [RbConfig.ruby, EXPORTIFY_BIN, 'edit', filepath,
+             "--segments=#{JSON.generate(segments)}", "--crossfade=#{crossfade}"]
+      render_json(res, 202, job_id: Jobs.start(cmd))
+    end
+
+    def parse_edit_payload(body)
+      data = JSON.parse(body.to_s, symbolize_names: true)
+      return [nil, nil] unless data.is_a?(Hash) && data[:segments].is_a?(Array)
+
+      [data[:segments].map { |seg| floatify(seg) }, floatify(data[:crossfade])]
+    rescue JSON::ParserError
+      [nil, nil]
+    end
+
+    # Números viram Float; qualquer outra coisa passa intacta para a validação recusar.
+    def floatify(value)
+      case value
+      when Numeric then value.to_f
+      when Hash then value.slice(:start, :end).transform_values { |v| floatify(v) }
+      else value
+      end
+    end
+
+    def track_path(playlist_name, filename)
+      dir = Library.playlist_dir(playlist_name)
+      dir && Dir.children(dir).include?(filename) ? File.join(dir, filename) : nil
     end
 
     def create_playlist(req, res)

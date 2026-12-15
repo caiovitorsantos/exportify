@@ -21,6 +21,17 @@ e este projeto segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - Subcomando `analyze` para detectar BPM/key de faixas já baixadas
   (`analyze "<playlist>"` ou `analyze --all`, com `--reanalyze` para recalcular).
 - Exibição de BPM e tonalidade em notação Camelot no app web.
+- Editor de versão estendida no app web: waveform com batidas, seleção de
+  trecho, repetições, crossfade em batidas e preview no navegador; gera
+  `Artista - Título (Extended).mp3` sem alterar o original. Também disponível
+  como `exportify edit`. O `--sync` preserva os arquivos `(Extended)`.
+- Chaves compatíveis na roda Camelot na página da faixa.
+
+### Changed
+
+- Redesenho do app web: tabela de faixas ordenável por BPM, key e título, key
+  colorida pela roda Camelot, tema com paleta neutra e acento laranja. As
+  capas geradas foram removidas.
 
 ## [1.0.1] - 2026-07-03
 

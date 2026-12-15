@@ -1,0 +1,47 @@
+<a class="breadcrumb" href="/playlists/<%= ERB::Util.url_encode(playlist_name) %>/faixas/<%= ERB::Util.url_encode(filename) %>">
+  ← <%= ERB::Util.html_escape(track[:title]) %>
+</a>
+
+<h1 class="track-detail__title">Versão estendida</h1>
+<p class="track-detail__artist"><%= ERB::Util.html_escape(track[:title]) %> · <%= ERB::Util.html_escape(track[:artist]) %></p>
+
+<div id="editor"
+     data-audio-url="/library/<%= ERB::Util.url_encode(playlist_name) %>/<%= ERB::Util.url_encode(filename) %>"
+     data-beats-url="/playlists/<%= ERB::Util.url_encode(playlist_name) %>/faixas/<%= ERB::Util.url_encode(filename) %>/beats"
+     data-save-url="/playlists/<%= ERB::Util.url_encode(playlist_name) %>/faixas/<%= ERB::Util.url_encode(filename) %>/editar"
+     data-duration="<%= track[:duration_seconds] %>"
+     data-track-base="/playlists/<%= ERB::Util.url_encode(playlist_name) %>/faixas/">
+  <p id="ed-status" class="editor__status" role="status">Carregando áudio…</p>
+
+  <canvas id="ed-canvas" class="editor__wave" height="160" aria-label="Waveform da faixa. Arraste para escolher o trecho a repetir."></canvas>
+  <p class="editor__hint">Arraste sobre a waveform para escolher o trecho que será repetido. As marcas embaixo são as batidas.</p>
+
+  <div class="editor__controls">
+    <label class="editor__field">Repetições
+      <input type="number" id="ed-repeats" min="1" max="16" value="1">
+    </label>
+    <label class="editor__field">Crossfade
+      <select id="ed-xfade">
+        <option value="1">1 batida</option>
+        <option value="2">2 batidas</option>
+        <option value="4" selected>4 batidas</option>
+        <option value="8">8 batidas</option>
+      </select>
+    </label>
+    <label class="editor__check"><input type="checkbox" id="ed-snap" checked> Encaixar nas batidas</label>
+  </div>
+
+  <dl class="track-facts">
+    <div><dt>Original</dt><dd id="ed-original">—</dd></div>
+    <div><dt>Resultado</dt><dd id="ed-final">—</dd></div>
+  </dl>
+  <p id="ed-error" class="modal__error" hidden></p>
+
+  <div class="editor__actions">
+    <button type="button" id="ed-play" class="btn" disabled>Ouvir resultado</button>
+    <button type="button" id="ed-save" class="btn btn--primary" disabled>Salvar versão estendida</button>
+  </div>
+  <pre id="ed-log" class="modal__log" hidden></pre>
+  <p id="ed-result" hidden></p>
+</div>
+<script src="/assets/editor.js"></script>

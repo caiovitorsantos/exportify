@@ -7,6 +7,7 @@ Downloads a Spotify playlist as MP3 files with proper ID3 tags (title, artist, a
 - Ruby 3.3+
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp) — `brew install yt-dlp`
 - Python 3 + [mutagen](https://mutagen.readthedocs.io/) — `pip3 install mutagen`
+- [ffmpeg](https://ffmpeg.org/) — editor de versão estendida (já é usado pelo yt-dlp) — `brew install ffmpeg`
 - [keyfinder-cli](https://github.com/EvanPurkhiser/keyfinder-cli) e
   [aubio](https://aubio.org/) — detecção de tonalidade (key) e BPM —
   `brew install keyfinder-cli aubio`
@@ -182,6 +183,23 @@ Pela interface também é possível:
   `--sync`).
 - **Retag** — regrava as tags ID3 dos arquivos existentes sem rebaixar
   (equivalente a `--retag`).
+
+- **Criar versão estendida** — na página de uma faixa, abre um editor com a
+  waveform e as batidas. Arraste para escolher o trecho a repetir, defina as
+  repetições e o crossfade (em batidas), ouça o resultado no navegador e
+  salve. O arquivo novo, `Artista - Título (Extended).mp3`, fica na mesma
+  playlist com as tags da original (o título ganha o sufixo ` (Extended)`); o
+  original nunca é alterado. Requer `ffmpeg`; as batidas vêm do `aubio`
+  (sem ele o editor abre com o encaixe desligado). O `--sync` preserva os
+  arquivos `(Extended)`.
+
+Também funciona pelo terminal:
+
+```sh
+bin/exportify edit "musics/Playlist/Artista - Título.mp3" \
+  --segments='[{"start":0,"end":60},{"start":30,"end":60},{"start":60,"end":210}]' \
+  --crossfade=2
+```
 
 Cada ação roda `bin/exportify` como subprocesso e mostra o progresso em um
 modal com o mesmo log exibido no terminal. O CLI continua funcionando
